@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "proj": {
+      "commandName": "Project",
+      "commandLineArgs": "1 40"
+    }
+  }
+}
