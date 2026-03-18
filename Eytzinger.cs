@@ -4,6 +4,29 @@ using System.Runtime.InteropServices;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 
+{
+    var table = new EytTableAny<int, int>(basenum: 5);
+
+    for(var i = 1; i < 100; i ++)
+    {
+        table.Add(i * 2, i * 4);
+    }
+
+    const int from = 98;
+    var span = table.LowerBound(from * 2);
+
+    var cursor = 0;
+    for(var i = from; i < 100; i ++)
+    {
+        if(span[cursor] != i * 4)
+        {
+            Console.WriteLine("jhkflhjgkfl");
+        }
+
+        cursor++;
+    }
+}
+
 
 if(false)
 {
@@ -408,26 +431,51 @@ public sealed class EytTableAny<TKey, TValue>
     public int Count;
     public int Length;
 
-    public TKey[]   _keys;
-    public TValue[] _values;
+    public TKey[]       _keys;
+    public List<TValue> _values;
 
     public IComparer<TKey> _comparer;
+
+    public EytTableAny(int basenum)
+    {
+        _basenum = basenum;
+        _keys = [];
+        _values = [];
+        _comparer = Comparer<TKey>.Default;
+    }
+
+    public Span<TValue> LowerBound(TKey key)
+    {
+        var indexFrom = Eytzinger.SearchBase<TKey>(_basenum, ref _keys[0], Count + 1, key, _comparer, out var compared);
+
+        if(indexFrom > Count)
+        {
+            return [];
+        }
+
+        indexFrom = Math.Min(indexFrom, Count);
+
+        var indexInSortedArray = Eytzinger.ReverseBase(_basenum, indexFrom, Count);
+        var length = Count - indexInSortedArray;
+
+        return CollectionsMarshal.AsSpan(_values).Slice(indexInSortedArray, length);
+    }
 
     public void Add(TKey key, TValue v)
     {
         if (Length == 0) Grow(5);
 
-        var destinationIndex = Eytzinger.SearchBase<TKey>(_basenum, ref _keys[0], Count + 1, value, _comparer, out var compared);
+        var destinationIndex = Eytzinger.SearchBase<TKey>(_basenum, ref _keys[0], Count + 1, key, _comparer, out var compared);
+        var existed = compared == 0;
 
-        existed = compared == 0;
-        if(existed) return (int)destinationIndex;
+        if(existed) return;
 
         if(Count + 1 >= Length)
         {
             if(Grow(Count + 1) == 0)
             {
                 // todo: add unable to grow err
-                return -1;
+                return;
             }
         }
 
@@ -435,15 +483,20 @@ public sealed class EytTableAny<TKey, TValue>
         {
             Count ++;
 
-            _array[1] = value;
-            return 1;
+            _keys[1] = key;
+            _values.Add(v);
+
+            return;
         }
 
-        if(_comparer.Compare(value, _array[destinationIndex]) > 0)
+        if(_comparer.Compare(key, _keys[destinationIndex]) > 0)
         {
             // calculating destination index as if the value would be at the end of imaginary sorted array
             destinationIndex = Eytzinger.CalculateDestinationIndexInEytzingerArrayBase(_basenum, Count, Count + 1);
         }
+
+        var indexInSortedArray2 = Eytzinger.ReverseBase(_basenum, destinationIndex, Count + 1);
+        _values.Insert(indexInSortedArray2, v);
 
         // note: source index as if it would be an index in sorted array,
         //       because we assume, that we adding new biggest value,
@@ -454,20 +507,19 @@ public sealed class EytTableAny<TKey, TValue>
 
         var newLength   = Count;
 
-        var valueToInsert = value;
+        var valueToInsert = key;
         var resultIndex = (int)destinationIndex;
 
-        // @Speed: 2 values before "extra" could be easily memmoved
         do
         {
              Debug.Assert(destinationIndex <= newLength);
 
-            var replaced = _array[destinationIndex];
-            _array[destinationIndex] = valueToInsert;
+            var replaced = _keys[destinationIndex];
+            _keys[destinationIndex] = valueToInsert;
 
             if (destinationIndex == newLength)
             {
-                return resultIndex;
+                return;
             }
 
             // todo: find a way to avoid comparison in this loop
@@ -507,7 +559,7 @@ public sealed class EytTableAny<TKey, TValue>
 
         Length = (int)newLength;
         _keys  .AsSpan().CopyTo(newKeys  );
-        _values.AsSpan().CopyTo(newValues);
+        _keys = newKeys;
 
         return Length;
     }
