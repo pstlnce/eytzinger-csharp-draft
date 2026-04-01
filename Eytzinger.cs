@@ -1,8 +1,54 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Numerics;
 using System.Runtime.Intrinsics;
+
+if(false)
+{
+    for(var length = 1; length < 10_000; length ++)
+    {
+        var soredSource = Tests.GenerateSortedArray(length);
+
+        var orig   = new int[length + 1];
+        var orig_2 = new int[length + 1];
+        var orig_3 = new int[length + 1];
+        var orig_4 = new int[length + 1];
+        var orig_5 = new int[length + 1];
+        Eytzinger.CreateBase2<int>(ref soredSource[0], soredSource.Length, ref orig[0]);
+        Eytzinger.CreateBase2_2<int>(ref soredSource[0], soredSource.Length, ref orig_2[0]);
+        Eytzinger.CreateBase2_3<int>(ref soredSource[0], soredSource.Length, ref orig_3[0]);
+        Eytzinger.CreateBase2_4<int>(ref soredSource[0], soredSource.Length, ref orig_4[0]);
+        Eytzinger.CreateBase2_5<int>(ref soredSource[0], soredSource.Length, ref orig_5[0]);
+
+        if( ! orig.AsSpan().SequenceEqual(orig_2))
+        {
+            Console.WriteLine(length);
+        }
+
+        if( ! orig.AsSpan().SequenceEqual(orig_3))
+        {
+            Console.WriteLine(length);
+        }
+
+        if( ! orig.AsSpan().SequenceEqual(orig_4))
+        {
+            Console.WriteLine(length);
+        }
+
+        if( ! orig.AsSpan().SequenceEqual(orig_5))
+        {
+            Console.WriteLine(length);
+        }
+    }
+
+    return;
+}
+
+{
+    Bench_Create.Run();
+    return;
+}
 
 {
     var table = new EytTableAny<int, int>(basenum: 5);
@@ -2085,6 +2131,578 @@ public static class Eytzinger
             Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i);
         }
     }
+
+    public static void CreateBase2_2<T>(ref T sortedSource, nint length, ref T result)
+    {
+        int maxDepth = unchecked(32 - BitOperations.LeadingZeroCount((uint)length));
+        int topllvl  = (maxDepth - 1);
+
+        nint extra = length + length - ((1 << maxDepth) - 1);
+
+        nint counter = 0;
+
+        nint i = 0;
+        for (; i < extra; i++)
+        {
+            counter ++;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+
+            nint layerStart   = 1 << (topllvl - completedLayers);
+            nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+            Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i);
+        }
+
+        counter   = counter & (~1);
+
+        for (; i < length; i++)
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+
+            nint layerStart   = 1 << (topllvl - completedLayers);
+            nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+            Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i);
+        }
+    }
+
+    public static void CreateBase2_3<T>(ref T sortedSource, nint length, ref T result)
+    {
+        int maxDepth = unchecked(32 - BitOperations.LeadingZeroCount((uint)length));
+
+        int topllvl  = (maxDepth - 1);
+        var bottomStart = 1 << topllvl;
+
+        nint extra = length + length - ((1 << maxDepth) - 1);
+
+        nint counter = 0;
+
+        nint i = 0;
+
+        var extraBound = extra & (~1);
+
+        for (; i < extraBound; )
+        {
+            {
+                nint placeInBottomLayer = bottomStart + (counter >> 1);
+                Unsafe.Add(ref result, placeInBottomLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            counter += 2;
+
+            {
+                int completedLayers = BitOperations.TrailingZeroCount(counter);
+
+                nint layerStart   = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+        }
+
+        if((extra & 1) != 0)
+        {
+            counter ++;
+
+            nint placeInBottomLayer = bottomStart + (counter >> 1);
+            Unsafe.Add(ref result, placeInBottomLayer) = Unsafe.Add(ref sortedSource, i);
+
+            i ++;
+
+        }
+
+        counter &= ~1;
+
+        if(i < length - 1)
+        {
+            var completedLayers = BitOperations.TrailingZeroCount(counter + 2);
+            if(completedLayers == 1)
+            {
+                counter += 2;
+
+                nint layerStart   = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+        }
+
+        var lengthBounded = length - ( (length & 1) ^ (i & 1) );
+
+        bottomStart >>= 1;
+        for (; i < lengthBounded; )
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+            {
+                nint layerStart = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+        }
+
+        if(i < length)
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+            nint layerStart   = 1 << (topllvl - completedLayers);
+            nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+            Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+        }
+    }
+
+    public static void CreateBase2_4<T>(ref T sortedSource, nint length, ref T result)
+    {
+        int maxDepth = unchecked(32 - BitOperations.LeadingZeroCount((uint)length));
+
+        int topllvl  = (maxDepth - 1);
+        var bottomStart = 1 << topllvl;
+
+        nint extra = length + length - ((1 << maxDepth) - 1);
+
+        nint counter = 0;
+
+        nint i = 0;
+
+        var extraBound = extra & (~3);
+
+        while(i < extraBound)
+        {
+            nint placeInBottomLayer = bottomStart + (counter >> 1);
+
+            {
+                Unsafe.Add(ref result, placeInBottomLayer) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            {
+                nint placeInLayer = (bottomStart >> 1) + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            {
+                Unsafe.Add(ref result, placeInBottomLayer + 1) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            counter += 4;
+
+            {
+                int completedLayers = BitOperations.TrailingZeroCount(counter);
+
+                nint layerStart   = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i ++);
+            }
+        }
+
+        {
+            var extraRemainder = (extra & 3);
+            nint placeInBottomLayer = bottomStart + (counter >> 1) + (counter & 1);
+
+            if (extraRemainder == 0) goto Exit;
+            if (extraRemainder == 1) goto If1;
+            if (extraRemainder == 2) goto If2;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, placeInBottomLayer++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+        If2:
+            {
+                counter ++;
+                Unsafe.Add(ref result, (bottomStart >> 1) + (counter >> 2)) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+        If1:
+            {
+                counter ++;
+                Unsafe.Add(ref result, placeInBottomLayer) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+        Exit: ;
+        }
+
+        counter &= ~1;
+
+        bottomStart >>= 1;
+
+        if(i < length - 3)
+        {
+            const int mask = 7;
+
+            var masked = mask & (counter + 2);
+
+            if (masked == 0) goto Exit;
+            if (masked == 6) goto Step1;
+            if (masked == 4) goto Step2;
+
+            {
+                counter += 2;
+
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step2:
+            {
+                counter += 2;
+
+                nint placeInLayer = (bottomStart >> 1) + (counter >> 3);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step1:
+            {
+                counter += 2;
+
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Exit:;
+        }
+
+        while(i + 3 < length)
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+            {
+                nint layerStart = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = (bottomStart >> 1) + (counter >> 3);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+        }
+
+        while(i < length)
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+            nint layerStart   = 1 << (topllvl - completedLayers);
+            nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+            Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+        }
+    }
+
+    public static void CreateBase2_5<T>(ref T sortedSource, nint length, ref T result)
+    {
+        int maxDepth = unchecked(32 - BitOperations.LeadingZeroCount((uint)length));
+
+        int topllvl  = (maxDepth - 1);
+        var bottomStart = 1 << topllvl;
+
+        nint extra = length + length - ((1 << maxDepth) - 1);
+
+        nint counter = 0;
+
+        nint i = 0;
+
+        var extraBound = extra & (~7);
+
+        while (i < extraBound)
+        {
+            nint placeInBottomLayer = bottomStart + (counter >> 1);
+
+            {
+                Unsafe.Add(ref result, placeInBottomLayer ++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            counter += 2;
+
+            {
+                // 2
+                {
+                    nint placeInLayer = (bottomStart >> 1) + (counter >> 2);
+                    Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i ++);
+                }
+            }
+
+            {
+                Unsafe.Add(ref result, placeInBottomLayer ++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            counter += 2;
+
+            {
+                // 4
+                {
+                    {
+                        nint placeInLayer = (bottomStart >> 2) + (counter >> 3);
+                        Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i ++);
+                    }
+                }
+            }
+
+            {
+                Unsafe.Add(ref result, placeInBottomLayer ++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            counter += 2;
+
+            {
+                // 2
+                {
+                    nint placeInLayer = (bottomStart >> 1) + (counter >> 2);
+                    Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i ++);
+                }
+            }
+
+            {
+                Unsafe.Add(ref result, placeInBottomLayer ++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            counter += 2;
+
+            {
+                int completedLayers = BitOperations.TrailingZeroCount(counter);
+
+                nint layerStart   = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i ++);
+            }
+        }
+
+        {
+            var extraRemainder = (extra & 7);
+            nint placeInBottomLayer = bottomStart + (counter >> 1) + (counter & 1);
+
+            if (extraRemainder == 0) goto Exit;
+            
+            {
+                counter ++;
+                Unsafe.Add(ref result, placeInBottomLayer++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            if (extraRemainder == 1) goto Exit;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, (bottomStart >> 1) + (counter >> 2)) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            if (extraRemainder == 2) goto Exit;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, placeInBottomLayer++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            if (extraRemainder == 3) goto Exit;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, (bottomStart >> 2) + (counter >> 3)) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            if (extraRemainder == 4) goto Exit;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, placeInBottomLayer++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            if (extraRemainder == 5) goto Exit;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, (bottomStart >> 1) + (counter >> 2)) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+            if (extraRemainder == 6) goto Exit;
+
+            {
+                counter ++;
+                Unsafe.Add(ref result, placeInBottomLayer++) = Unsafe.Add(ref sortedSource, i ++);
+            }
+
+        Exit: ;
+        }
+
+        counter &= ~1;
+
+        bottomStart >>= 1;
+
+        if(i < length - 7)
+        {
+            const int mask = 15;
+
+            var masked = mask & (counter + 2);
+
+            if (masked ==  0) goto Exit;
+            if (masked == 14) goto Step1;
+            if (masked == 12) goto Step2;
+            if (masked == 10) goto Step3;
+            if (masked ==  8) goto Step4;
+            if (masked ==  6) goto Step5;
+            if (masked ==  4) goto Step6;
+
+            {
+                counter += 2;
+
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step6:
+            {
+                counter += 2;
+
+                nint placeInLayer = (bottomStart >> 1) + (counter >> 3);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step5:
+            {
+                counter += 2;
+
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step4:
+            {
+                counter += 2;
+
+                nint placeInLayer = (bottomStart >> 2) + (counter >> 4);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step3:
+            {
+                counter += 2;
+
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step2:
+            {
+                counter += 2;
+
+                nint placeInLayer = (bottomStart >> 1) + (counter >> 3);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Step1:
+            {
+                counter += 2;
+
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+        Exit:;
+        }
+
+        while(i + 8 < length)
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+            {
+                nint layerStart = 1 << (topllvl - completedLayers);
+                nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            {
+                counter += 2;
+                {
+                    nint placeInLayer = (bottomStart >> 1) + (counter >> 3);
+                    Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+                }
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            {
+                counter += 2;
+                {
+                    nint placeInLayer = (bottomStart >> 2) + (counter >> 4);
+                    Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+                }
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+
+            {
+                counter += 2;
+                {
+                    nint placeInLayer = (bottomStart >> 1) + (counter >> 3);
+                    Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+                }
+            }
+
+            counter += 2;
+            {
+                nint placeInLayer = bottomStart + (counter >> 2);
+                Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+            }
+        }
+
+        while(i < length)
+        {
+            counter += 2;
+
+            int completedLayers = BitOperations.TrailingZeroCount(counter);
+            nint layerStart   = 1 << (topllvl - completedLayers);
+            nint placeInLayer = layerStart + (counter >> (completedLayers + 1));
+
+            Unsafe.Add(ref result, placeInLayer) = Unsafe.Add(ref sortedSource, i++);
+        }
+    }
+
 
     public static T[] Create<T>(ReadOnlySpan<T> source, int n)
     {
